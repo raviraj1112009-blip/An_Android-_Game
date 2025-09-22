@@ -1,0 +1,107 @@
+package com.example.minigame
+
+import android.content.Context
+import android.graphics.*
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+
+class GameView(context: Context, private val screenSize: Point) :
+    SurfaceView(context), Runnable, SurfaceHolder.Callback {
+
+    private var gameThread: Thread? = null
+    @Volatile private var isPlaying = false
+
+    private val bgPaint = Paint().apply { color = Color.BLACK }
+    private val playerPaint = Paint().apply { color = Color.GREEN }
+    private val enemyPaint = Paint().apply { color = Color.RED }
+    private val textPaint = Paint().apply {
+        color = Color.WHITE
+        textSize = 48f
+        isAntiAlias = true
+        typeface = Typeface.MONOSPACE
+    }
+
+    private var playerX = screenSize.x / 2f
+    private var playerY = screenSize.y * 0.8f
+    private val playerRadius = 40f
+    private var enemyX = screenSize.x / 2f
+    private var enemyY = 0f
+    private var enemySpeed = 6f
+    private var score = 0
+
+    init {
+        holder.addCallback(this)
+    }
+
+    override fun run() {
+        val targetFPS = 60
+        val frameTime = 1000L / targetFPS
+        while (isPlaying) {
+            val start = System.currentTimeMillis()
+            update()
+            drawFrame()
+            val timeTaken = System.currentTimeMillis() - start
+            val sleep = frameTime - timeTaken
+            if (sleep > 0) Thread.sleep(sleep)
+        }
+    }
+
+    private fun update() {
+        enemyY += enemySpeed
+        if (enemyY - playerRadius > screenSize.y) {
+            enemyY = -playerRadius
+            enemyX = (playerRadius..(screenSize.x - playerRadius).toFloat()).random()
+            enemySpeed += 0.3f
+            score += 1
+        }
+        val dx = enemyX - playerX
+        val dy = enemyY - playerY
+        val dist = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        if (dist < playerRadius * 2) {
+            // Reset on collision
+            score = 0
+            enemySpeed = 6f
+            enemyY = -playerRadius
+            enemyX = (playerRadius..(screenSize.x - playerRadius).toFloat()).random()
+        }
+    }
+
+    private fun drawFrame() {
+        if (!holder.surface.isValid) return
+        val canvas = holder.lockCanvas()
+        try {
+            canvas.drawRect(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat(), bgPaint)
+            canvas.drawCircle(playerX, playerY, playerRadius, playerPaint)
+            canvas.drawCircle(enemyX, enemyY, playerRadius, enemyPaint)
+            canvas.drawText("Score: $score", 24f, 64f, textPaint)
+        } finally {
+            holder.unlockCanvasAndPost(canvas)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_MOVE || event.action == MotionEvent.ACTION_DOWN) {
+            playerX = event.x.coerceIn(playerRadius, screenSize.x - playerRadius.toFloat())
+        }
+        return true
+    }
+
+    fun resume() {
+        isPlaying = true
+        gameThread = Thread(this).also { it.start() }
+    }
+
+    fun pause() {
+        isPlaying = false
+        try { gameThread?.join() } catch (_: InterruptedException) { }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {}
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceDestroyed(holder: SurfaceHolder) { pause() }
+}
+
+private fun ClosedFloatingPointRange<Float>.random(): Float {
+    return (start + Math.random() * (endInclusive - start)).toFloat()
+}
